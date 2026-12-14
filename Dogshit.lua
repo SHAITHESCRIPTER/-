@@ -1,11 +1,13 @@
 --[[
 	svclutcher hub dogshit — Slap Battles
 	aura + tween farm + badge goblin
+	aura logic swapped to the N0NE remote-fire method, plus slapple/antivoid/sfx from it
 ]]
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CoreGui = game:GetService("CoreGui")
 
 local localplayer = Players.LocalPlayer
 
@@ -34,7 +36,7 @@ local antifall = nil
 local farming = false
 local lobbyY = 300
 
-local auraRange = 25
+local auraRange = 15.5
 local slapCooldown = 0.62
 local nextSlap = 0
 local lastSlapped = {}
@@ -44,6 +46,37 @@ local hitboxScale = 2.6
 local farmTweenTime = 0.2
 local farmTween
 local autoBadge = false
+
+local autoSlapple = false
+local slappleInterval = 0.3
+local antivoidSize = 2048
+local antivoidDepth = -10
+local uiSounds = true
+
+--== ui sounds ==--
+local soundHost = (gethui and gethui()) or CoreGui
+local soundFolder = Instance.new("Folder")
+soundFolder.Name = "svc_ui_sounds"
+soundFolder.Parent = soundHost
+
+local function sfx(id)
+	local s = Instance.new("Sound", soundFolder)
+	s.SoundId = "rbxassetid://" .. id
+	s.Volume = 0.6
+	return s
+end
+
+local clickSfx, onSfx, offSfx = sfx(6895079853), sfx(4590662766), sfx(4590657391)
+
+local function playSfx(s)
+	if not uiSounds or not s then return end
+	pcall(function() s:Play() end)
+end
+
+local function toggleSfx(v)
+	playSfx(clickSfx)
+	playSfx(v and onSfx or offSfx)
+end
 
 --== helpers ==--
 local firetouch = firetouchinterest or FireTouchInterest
@@ -133,6 +166,7 @@ local function bodyParts(hrp)
 	return parts
 end
 
+-- glove-parts-into-target slap, still used by the farm as the physical fallback
 local function slapTarget(hrp)
 	local sources = getSources()
 	if #sources == 0 then return end
@@ -146,6 +180,16 @@ local function slapTarget(hrp)
 		end
 		src.CFrame = old
 	end
+end
+
+--== N0NE slap remote ==--
+local function findSlapRemote()
+	for _, v in ipairs(ReplicatedStorage:GetChildren()) do
+		if v:IsA("RemoteEvent") and (string.find(v.Name, "Hit") or v.Name == "b") then
+			return v
+		end
+	end
+	return nil
 end
 
 local function tweenHRP(hrp, goal, dur)
@@ -218,12 +262,19 @@ end)
 --== main menu ==--
 mainmenu:CreateSection("What even is this")
 mainmenu:CreateLabel("A living monument to Slap Battles' anti-cheat, which is held together with tape and vibes.")
-mainmenu:CreateLabel("shit script by svclutcher.")
-mainmenu:CreateLabel("Rewrapped this beta for a third time because the last UI looked like a 2016 free model.")
+mainmenu:CreateLabel("shit script by svclutcher. aura guts by N0NE.")
+mainmenu:CreateLabel("Rewrapped this beta for a fourth time because the last UI looked like a 2016 free model.")
 mainmenu:CreateSection("Ground rules")
 mainmenu:CreateParagraph({
 	Title = "Read before crying",
 	Content = "Aura and farm do absolutely nothing in the lobby. Slaps only count inside the arena. That is the game's design, not my bug.",
+})
+mainmenu:CreateSection("Pleasing noises")
+mainmenu:CreateToggle({
+	Name = "UI sounds",
+	CurrentValue = true,
+	Flag = "uisounds",
+	Callback = function(v) uiSounds = v end,
 })
 
 --== glove ==--
@@ -234,6 +285,7 @@ gloveTab:CreateToggle({
 	Flag = "aura",
 	Callback = function(v)
 		slapaura = v
+		toggleSfx(v)
 		if v then nextSlap = 0 end
 		Rayfield:Notify({
 			Title = "Aura",
@@ -245,9 +297,9 @@ gloveTab:CreateToggle({
 gloveTab:CreateSlider({
 	Name = "Aura range",
 	Range = { 5, 100 },
-	Increment = 1,
+	Increment = 0.5,
 	Suffix = " studs",
-	CurrentValue = 25,
+	CurrentValue = 15.5,
 	Flag = "aurarange",
 	Callback = function(v) auraRange = v end,
 })
@@ -260,6 +312,7 @@ gloveTab:CreateSlider({
 	Flag = "auracooldown",
 	Callback = function(v) slapCooldown = v end,
 })
+gloveTab:CreateLabel("Base cooldown gets jittered by +-15% every slap, the same way the N0NE aura rolls 0.65-0.95.")
 gloveTab:CreateSection("Compensation")
 gloveTab:CreateToggle({
 	Name = "Hitbox extend",
@@ -267,6 +320,7 @@ gloveTab:CreateToggle({
 	Flag = "hitbox",
 	Callback = function(v)
 		hitboxExtend = v
+		toggleSfx(v)
 		if not v then restoreHitboxes() end
 	end,
 })
@@ -291,13 +345,17 @@ gloveTab:CreateToggle({
 	Name = "Anti knockback",
 	CurrentValue = false,
 	Flag = "antihit",
-	Callback = function(v) antihit = v end,
+	Callback = function(v)
+		antihit = v
+		toggleSfx(v)
+	end,
 })
 gloveTab:CreateToggle({
 	Name = "Hide nametag",
 	CurrentValue = false,
 	Flag = "nametag",
 	Callback = function(v)
+		toggleSfx(v)
 		local character = localplayer.Character
 		if not character then return end
 		local head = character:FindFirstChild("Head")
@@ -321,6 +379,7 @@ worldTab:CreateToggle({
 	Flag = "farm",
 	Callback = function(v)
 		farming = v
+		toggleSfx(v)
 		if not v and farmTween then farmTween:Cancel() end
 		Rayfield:Notify({
 			Title = "Farm",
@@ -339,25 +398,77 @@ worldTab:CreateSlider({
 	Callback = function(v) farmTweenTime = v end,
 })
 worldTab:CreateLabel("Lower tween time = more unhinged. Higher = looks like you know what you're doing.")
+worldTab:CreateSection("Slapple shit")
+worldTab:CreateToggle({
+	Name = "Auto slapple",
+	CurrentValue = false,
+	Flag = "autoslapple",
+	Callback = function(v)
+		autoSlapple = v
+		toggleSfx(v)
+		Rayfield:Notify({
+			Title = "Slapple",
+			Content = v and "on. slapples are being kidnapped to your feet." or "off. they roam free.",
+			Duration = 4,
+		})
+	end,
+})
+worldTab:CreateSlider({
+	Name = "Slapple interval",
+	Range = { 0.1, 1 },
+	Increment = 0.05,
+	Suffix = " s",
+	CurrentValue = 0.3,
+	Flag = "slappleinterval",
+	Callback = function(v) slappleInterval = v end,
+})
+worldTab:CreateLabel("Yanks every slapple in the Arena onto your root and fires touch. Park yourself in the arena first.")
 worldTab:CreateSection("Not dying")
 worldTab:CreateToggle({
 	Name = "Anti void",
 	CurrentValue = false,
 	Flag = "antivoid",
 	Callback = function(v)
+		toggleSfx(v)
 		if v then
-			local part = Instance.new("Part", workspace)
-			part.Name = "svclutcher_antivoid"
-			part.Transparency = 0.5
+			local part = Instance.new("Part")
+			part.Name = "svc_antivoid"
 			part.Anchored = true
 			part.CanCollide = true
-			part.Size = Vector3.new(350, 1.0, 350)
-			part.CFrame = CFrame.new(Vector3.new(0, -12, 0))
+			part.Material = Enum.Material.ForceField
+			part.Transparency = 0.85
+			part.Size = Vector3.new(antivoidSize, 2, antivoidSize)
+			part.CFrame = CFrame.new(Vector3.new(0, antivoidDepth, 0))
+			part.Parent = workspace
 			antifall = part
 		elseif antifall then
 			antifall:Destroy()
 			antifall = nil
 		end
+	end,
+})
+worldTab:CreateSlider({
+	Name = "Anti void size",
+	Range = { 200, 4096 },
+	Increment = 32,
+	Suffix = " studs",
+	CurrentValue = 2048,
+	Flag = "antivoidsize",
+	Callback = function(v)
+		antivoidSize = v
+		if antifall then antifall.Size = Vector3.new(antivoidSize, 2, antivoidSize) end
+	end,
+})
+worldTab:CreateSlider({
+	Name = "Anti void depth",
+	Range = { -60, 0 },
+	Increment = 1,
+	Suffix = " studs",
+	CurrentValue = -10,
+	Flag = "antivoiddepth",
+	Callback = function(v)
+		antivoidDepth = v
+		if antifall then antifall.CFrame = CFrame.new(Vector3.new(0, antivoidDepth, 0)) end
 	end,
 })
 worldTab:CreateSlider({
@@ -442,6 +553,7 @@ badgeTab:CreateParagraph({
 badgeTab:CreateButton({
 	Name = "Scan for badge parts",
 	Callback = function()
+		playSfx(clickSfx)
 		local n = scanBadges()
 		Rayfield:Notify({
 			Title = "Badges",
@@ -453,6 +565,7 @@ badgeTab:CreateButton({
 badgeTab:CreateButton({
 	Name = "TP to next badge",
 	Callback = function()
+		playSfx(clickSfx)
 		if #badgeParts == 0 then scanBadges() end
 		if #badgeParts == 0 then
 			Rayfield:Notify({ Title = "Badges", Content = "Nothing found. Run the scan first, genius.", Duration = 4 })
@@ -467,19 +580,26 @@ badgeTab:CreateButton({
 badgeTab:CreateButton({
 	Name = "Fire all click detectors",
 	Callback = function()
+		playSfx(clickSfx)
 		if #badgeParts == 0 then scanBadges() end
 		fireBadgeThings()
 	end,
 })
 badgeTab:CreateButton({
 	Name = "Fire badge remotes",
-	Callback = fireBadgeRemotes,
+	Callback = function()
+		playSfx(clickSfx)
+		fireBadgeRemotes()
+	end,
 })
 badgeTab:CreateToggle({
 	Name = "Auto visit every badge",
 	CurrentValue = false,
 	Flag = "autobadge",
-	Callback = function(v) autoBadge = v end,
+	Callback = function(v)
+		autoBadge = v
+		toggleSfx(v)
+	end,
 })
 badgeTab:CreateLabel("Auto mode walks the whole list with a 2 second dwell. Touch grass speedrun.")
 
@@ -509,6 +629,7 @@ debugTab:CreateSection("For when it breaks and you blame me")
 debugTab:CreateButton({
 	Name = "Print my position",
 	Callback = function()
+		playSfx(clickSfx)
 		local hrp = localplayer.Character and localplayer.Character:FindFirstChild("HumanoidRootPart")
 		print(hrp and hrp.CFrame or "no character, nice")
 	end,
@@ -516,6 +637,7 @@ debugTab:CreateButton({
 debugTab:CreateButton({
 	Name = "List glove parts",
 	Callback = function()
+		playSfx(clickSfx)
 		local char = localplayer.Character
 		local tool = char and char:FindFirstChildOfClass("Tool")
 		if not tool then
@@ -525,6 +647,24 @@ debugTab:CreateButton({
 		for _, d in ipairs(tool:GetDescendants()) do
 			if d:IsA("BasePart") then print(d.Name, d.ClassName) end
 		end
+	end,
+})
+debugTab:CreateButton({
+	Name = "List slap remotes",
+	Callback = function()
+		playSfx(clickSfx)
+		local found = 0
+		for _, v in ipairs(ReplicatedStorage:GetChildren()) do
+			if v:IsA("RemoteEvent") and (string.find(v.Name, "Hit") or v.Name == "b") then
+				print("remote:", v.Name)
+				found += 1
+			end
+		end
+		Rayfield:Notify({
+			Title = "Debug",
+			Content = "Matching remotes: " .. found .. ". Aura does nothing with 0.",
+			Duration = 4,
+		})
 	end,
 })
 debugTab:CreateInput({
@@ -554,53 +694,90 @@ RunService.Heartbeat:Connect(function()
 	end
 end)
 
--- slap aura: cooldown-synced, nearest-first, spreads over the closest 3
+-- slap aura: N0NE method — grab the hit remote, face the target, activate the glove, fire the remote
 task.spawn(function()
 	while true do
 		if slapaura then
 			local char = localplayer.Character
 			local hrp = char and char:FindFirstChild("HumanoidRootPart")
-			local rag = char and char:FindFirstChild("Ragdolled")
-			local ragdolled = rag and rag.Value or false
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			local meLobby = char and char:FindFirstChild("InLobby")
 			local now = os.clock()
 
-			if hrp and not ragdolled and now >= nextSlap and #getSources() > 0 then
-				local candidates = {}
-				for _, plr in ipairs(Players:GetPlayers()) do
-					if plr ~= localplayer then
-						local oHrp = getRoot(plr)
-						if oHrp and inArena(oHrp) then
-							local d = (oHrp.Position - hrp.Position).Magnitude
-							if d <= auraRange then
-								candidates[#candidates + 1] = { hrp = oHrp, dist = d }
+			if hrp and hum and hum.Health > 0 and tool and now >= nextSlap
+				and not (meLobby and meLobby.Value) then
+				local remote = findSlapRemote()
+				if remote then
+					local best, bestDist
+					for _, plr in ipairs(Players:GetPlayers()) do
+						if plr ~= localplayer and plr.Character then
+							local th = plr.Character:FindFirstChild("HumanoidRootPart")
+							local tm = plr.Character:FindFirstChildOfClass("Humanoid")
+							local il = plr.Character:FindFirstChild("InLobby")
+							local rg = plr.Character:FindFirstChild("Ragdolled")
+							if th and tm and tm.Health > 0
+								and not (il and il.Value)
+								and not (rg and rg.Value) then
+								local d = (hrp.Position - th.Position).Magnitude
+								if d <= auraRange and (not bestDist or d < bestDist) then
+									best, bestDist = th, d
+								end
 							end
 						end
 					end
-				end
 
-				if #candidates > 0 then
-					table.sort(candidates, function(a, b) return a.dist < b.dist end)
-
-					local pick, bestAge = nil, -1
-					for i = 1, math.min(3, #candidates) do
-						local c = candidates[i]
-						local age = now - (lastSlapped[c.hrp.Parent] or 0)
-						if age > bestAge then
-							bestAge = age
-							pick = c
-						end
+					if best then
+						nextSlap = now + slapCooldown * (math.random(90, 115) / 100)
+						lastSlapped[best.Parent] = now
+						pcall(function()
+							hrp.CFrame = CFrame.lookAt(hrp.Position, Vector3.new(best.Position.X, hrp.Position.Y, best.Position.Z))
+							tool:Activate()
+						end)
+						task.wait(0.04)
+						pcall(function() remote:FireServer(best) end)
 					end
-					pick = pick or candidates[1]
-
-					lastSlapped[pick.hrp.Parent] = now
-					nextSlap = now + slapCooldown
-					slapTarget(pick.hrp)
 				end
 			end
-			task.wait(0.08)
+			task.wait(0.06)
 		else
 			nextSlap = 0
 			task.wait(0.2)
+		end
+	end
+end)
+
+-- auto slapple: drag every slapple onto the root and fire touch
+local function findSlapples()
+	local arena = workspace:FindFirstChild("Arena")
+	if arena then
+		local f = arena:FindFirstChild("Slapples", true)
+		if f then return f end
+	end
+	return workspace:FindFirstChild("Slapples", true)
+end
+
+task.spawn(function()
+	while true do
+		if autoSlapple then
+			pcall(function()
+				local char = localplayer.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local folder = findSlapples()
+				if hrp and folder then
+					local cf = hrp.CFrame * CFrame.new(0, 1.5, 0)
+					for _, p in ipairs(folder:GetDescendants()) do
+						if p:IsA("BasePart") and p.Transparency < 1 then
+							p.CanCollide = false
+							p.CFrame = cf
+							fireTouch(hrp, p)
+						end
+					end
+				end
+			end)
+			task.wait(slappleInterval)
+		else
+			task.wait(0.25)
 		end
 	end
 end)
